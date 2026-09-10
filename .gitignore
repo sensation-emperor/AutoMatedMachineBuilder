@@ -1,4 +1,12 @@
 ```
+# Compiled Python files
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
 ```
