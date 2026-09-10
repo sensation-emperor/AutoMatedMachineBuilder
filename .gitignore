@@ -1,67 +1,56 @@
 ```
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-.MF
-venv/
-env/
-ENV/
-.venv/
-.env/
-.ENV/
-pip-log.txt
-pip-delete-this-directory.txt
-.tox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.log
-.git/patches/
-.python-version
-.hypothesis/
-.pytest_cache/
+# Dependencies
+node_modules/
 
-# Testing
-.pytest_cache/
-.nosetests
-coverage/
-htmlcov/
+# Build outputs
+dist/
+build/
+target/
+
+# Temporary files
+*.tmp
+*.log
 
 # Environment
 .env
 .env.local
-*.env
 *.env.*
 
 # Editors
 .vscode/
 .idea/
-*.swp
-*.swo
-*.tmp
 
-# OS
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.py~
+*.py.class
+
+# Node.js
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS generated files
 .DS_Store
 Thumbs.db
+
+# Coverage
+coverage/
+htmlcov/
+.coverage
+
+# MyPy
+.mypy_cache/
+
+# Pytest
+.pytest_cache/
+
+# ESLint
+.eslintcache
+
+# TypeScript
+*.tsbuildinfo
 ```
