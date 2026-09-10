@@ -17,6 +17,7 @@ try:
         ManufacturingProcess, ProductionLine, Workstation, ProcessType, AutomationLevel,
         COMMON_PROCESSES, create_drone_production_line
     )
+    from .llm_client import LLMManager, create_llm_manager
 except ImportError:
     from components import Component, Assembly, Connection, ComponentType, Geometry, ManufacturingMethod
     from materials import Material, COMMON_MATERIALS, MaterialType
@@ -24,6 +25,7 @@ except ImportError:
         ManufacturingProcess, ProductionLine, Workstation, ProcessType, AutomationLevel,
         COMMON_PROCESSES, create_drone_production_line
     )
+    from llm_client import LLMManager, create_llm_manager
 
 
 class DesignPhase(Enum):
@@ -199,30 +201,110 @@ class MachineBuilder:
     
     Attributes:
         design: Current machine design being built
-        llm_client: Optional LLM client for AI-assisted design
+        llm_manager: LLM manager for AI-assisted design (supports LM Studio and Ollama)
         callbacks: Callback functions for various events
     """
     
-    def __init__(self, name: str = "New Machine"):
+    def __init__(self, name: str = "New Machine", use_llm: bool = False):
         """
         Initialize the MachineBuilder.
         
         Args:
             name: Name for the new machine design
+            use_llm: Whether to initialize LLM client (default False for offline mode)
         """
         self.design = MachineDesign(name=name)
-        self.llm_client = None
+        self.llm_manager = None
         self.callbacks: Dict[str, List[Callable]] = {}
         self.production_line: Optional[ProductionLine] = None
+        
+        if use_llm:
+            self.initialize_llm()
     
-    def set_llm_client(self, client: Any) -> None:
+    def initialize_llm(self, provider: str = None) -> bool:
         """
-        Set an LLM client for AI-assisted design.
+        Initialize the LLM manager with specified or auto-detected provider.
         
         Args:
-            client: LLM client object with a 'generate' or similar method
+            provider: LLM provider ('lmstudio', 'ollama', or None for auto-detect)
+            
+        Returns:
+            True if initialization successful, False otherwise
         """
-        self.llm_client = client
+        try:
+            self.llm_manager = create_llm_manager()
+            if provider and provider.lower() in self.llm_manager.clients:
+                self.llm_manager.set_active(provider.lower())
+            return self.llm_manager.get_active_client() is not None
+        except Exception as e:
+            print(f"Failed to initialize LLM: {e}")
+            return False
+    
+    def get_llm_status(self) -> Dict[str, Any]:
+        """
+        Get status of all configured LLM providers.
+        
+        Returns:
+            Dictionary with status information for each provider
+        """
+        if not self.llm_manager:
+            return {"error": "LLM not initialized"}
+        return self.llm_manager.get_status()
+    
+    def set_active_llm(self, provider: str) -> bool:
+        """
+        Set the active LLM provider.
+        
+        Args:
+            provider: Provider name ('lmstudio' or 'ollama')
+            
+        Returns:
+            True if successfully set, False otherwise
+        """
+        if not self.llm_manager:
+            return False
+        if provider.lower() in self.llm_manager.clients:
+            self.llm_manager.set_active(provider.lower())
+            return True
+        return False
+    
+    def configure_llm(self, provider: str, **settings) -> bool:
+        """
+        Configure settings for an LLM provider.
+        
+        Args:
+            provider: Provider name ('lmstudio' or 'ollama')
+            **settings: Settings like base_url, model, temperature, max_tokens, enabled
+            
+        Returns:
+            True if configuration successful, False otherwise
+        """
+        if not self.llm_manager:
+            return False
+        try:
+            self.llm_manager.update_settings(provider.lower(), **settings)
+            return True
+        except Exception:
+            return False
+    
+    def generate_with_llm(self, prompt: str, system_prompt: str = None, **kwargs) -> str:
+        """
+        Generate text using the active LLM provider.
+        
+        Args:
+            prompt: User prompt
+            system_prompt: Optional system prompt
+            **kwargs: Additional generation parameters
+            
+        Returns:
+            Generated text
+            
+        Raises:
+            RuntimeError: If no LLM is available
+        """
+        if not self.llm_manager:
+            raise RuntimeError("LLM not initialized. Call initialize_llm() first or set use_llm=True")
+        return self.llm_manager.generate(prompt, system_prompt, **kwargs)
     
     def register_callback(self, event: str, callback: Callable) -> None:
         """
