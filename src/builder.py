@@ -343,6 +343,8 @@ class MachineBuilder:
         
         if application_type == 'drone_manufacturing':
             concept = self._generate_drone_concept()
+        elif application_type == 'cnc_machine':
+            concept = self._generate_cnc_concept()
         else:
             concept = self._generate_generic_concept()
         
@@ -442,7 +444,7 @@ class MachineBuilder:
         # Create a basic assembly structure
         main_assembly = Assembly(name="Main Assembly")
         
-        # Add placeholder components
+        # Add placeholder components for a basic machine
         base = Component(
             name="Base Frame",
             component_type=ComponentType.STRUCTURAL,
@@ -462,6 +464,169 @@ class MachineBuilder:
             'assemblies': ['main'],
             'estimated_mass': main_assembly.total_mass,
             'estimated_cost': main_assembly.total_cost,
+        }
+    
+    def _generate_cnc_concept(self) -> Dict:
+        """Generate a CNC machine design concept."""
+        # Create main structural assembly
+        structural_assembly = Assembly(name="Structural Frame")
+        
+        # Base frame
+        base_frame = Component(
+            name="Base Frame",
+            component_type=ComponentType.STRUCTURAL,
+            material="steel_1045",
+            geometry=Geometry(dimensions=(1.2, 0.8, 0.3)),
+            mass=150.0,
+            cost=800.0,
+            manufacturing_method=ManufacturingMethod.WELDING,
+            tolerances=0.5,
+            lead_time_days=21
+        )
+        structural_assembly.add_component(base_frame)
+        
+        # Column
+        column = Component(
+            name="Vertical Column",
+            component_type=ComponentType.STRUCTURAL,
+            material="steel_1045",
+            geometry=Geometry(dimensions=(0.3, 0.4, 1.0)),
+            mass=80.0,
+            cost=500.0,
+            manufacturing_method=ManufacturingMethod.CNC_MACHINING,
+            tolerances=0.1,
+            lead_time_days=14
+        )
+        structural_assembly.add_component(column)
+        
+        # Create motion assembly
+        motion_assembly = Assembly(name="Motion System")
+        
+        # X-axis linear guide
+        x_axis = Component(
+            name="X-Axis Linear Guide",
+            component_type=ComponentType.MECHANICAL,
+            material="aluminum_6061",
+            geometry=Geometry(dimensions=(0.8, 0.1, 0.08)),
+            mass=5.0,
+            cost=200.0,
+            manufacturing_method=ManufacturingMethod.CNC_MACHINING,
+            supplier="THK",
+            lead_time_days=7
+        )
+        motion_assembly.add_component(x_axis)
+        
+        # Y-axis linear guide
+        y_axis = Component(
+            name="Y-Axis Linear Guide",
+            component_type=ComponentType.MECHANICAL,
+            material="aluminum_6061",
+            geometry=Geometry(dimensions=(0.5, 0.1, 0.08)),
+            mass=4.0,
+            cost=180.0,
+            manufacturing_method=ManufacturingMethod.CNC_MACHINING,
+            supplier="THK",
+            lead_time_days=7
+        )
+        motion_assembly.add_component(y_axis)
+        
+        # Z-axis linear guide
+        z_axis = Component(
+            name="Z-Axis Linear Guide",
+            component_type=ComponentType.MECHANICAL,
+            material="aluminum_6061",
+            geometry=Geometry(dimensions=(0.1, 0.1, 0.4)),
+            mass=3.0,
+            cost=150.0,
+            manufacturing_method=ManufacturingMethod.CNC_MACHINING,
+            supplier="THK",
+            lead_time_days=7
+        )
+        motion_assembly.add_component(z_axis)
+        
+        # Spindle assembly
+        spindle_assembly = Assembly(name="Spindle System")
+        
+        spindle = Component(
+            name="Main Spindle",
+            component_type=ComponentType.ACTUATOR,
+            material="steel_1045",
+            geometry=Geometry(dimensions=(0.15, 0.15, 0.3)),
+            mass=8.0,
+            cost=1200.0,
+            manufacturing_method=ManufacturingMethod.ASSEMBLY,
+            supplier="HSD",
+            lead_time_days=30,
+            properties={"max_rpm": 12000, "power_kw": 2.2}
+        )
+        spindle_assembly.add_component(spindle)
+        
+        # Tool holder
+        tool_holder = Component(
+            name="BT30 Tool Holder",
+            component_type=ComponentType.MECHANICAL,
+            material="steel_1045",
+            geometry=Geometry(dimensions=(0.05, 0.05, 0.15)),
+            mass=1.5,
+            cost=80.0,
+            manufacturing_method=ManufacturingMethod.CNC_MACHINING,
+            supplier="Lyndex-Nikken",
+            lead_time_days=5,
+            properties={"tool_capacity": 10}
+        )
+        spindle_assembly.add_component(tool_holder)
+        
+        # Create control assembly
+        control_assembly = Assembly(name="Control System")
+        
+        cnc_controller = Component(
+            name="CNC Controller",
+            component_type=ComponentType.CONTROLLER,
+            material="abs_plastic",
+            geometry=Geometry(dimensions=(0.3, 0.2, 0.1)),
+            mass=2.0,
+            cost=800.0,
+            manufacturing_method=ManufacturingMethod.ASSEMBLY,
+            supplier="Siemens",
+            lead_time_days=14,
+            properties={"axes": 3, "interface": "touchscreen"}
+        )
+        control_assembly.add_component(cnc_controller)
+        
+        # Servo motors
+        for i in range(3):
+            servo = Component(
+                name=f"Servo Motor {i+1}",
+                component_type=ComponentType.ACTUATOR,
+                material="steel_1045",
+                geometry=Geometry(dimensions=(0.12, 0.12, 0.15)),
+                mass=3.5,
+                cost=350.0,
+                manufacturing_method=ManufacturingMethod.ASSEMBLY,
+                supplier="Yaskawa",
+                lead_time_days=10,
+                properties={"torque_nm": 5.0, "rpm": 3000}
+            )
+            control_assembly.add_component(servo)
+        
+        # Add all assemblies to design
+        self.design.add_assembly(structural_assembly)
+        self.design.add_assembly(motion_assembly)
+        self.design.add_assembly(spindle_assembly)
+        self.design.add_assembly(control_assembly)
+        
+        total_mass = (structural_assembly.total_mass + motion_assembly.total_mass + 
+                     spindle_assembly.total_mass + control_assembly.total_mass)
+        total_cost = (structural_assembly.total_cost + motion_assembly.total_cost + 
+                     spindle_assembly.total_cost + control_assembly.total_cost)
+        
+        return {
+            'type': 'cnc_milling_machine',
+            'assemblies': ['structural_frame', 'motion_system', 'spindle_system', 'control_system'],
+            'estimated_mass': total_mass,
+            'estimated_cost': total_cost,
+            'axes': 3,
+            'work_envelope': {'x': 0.5, 'y': 0.3, 'z': 0.2},
         }
     
     def select_materials(self, criteria: Dict = None) -> AgentResult:
