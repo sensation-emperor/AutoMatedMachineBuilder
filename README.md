@@ -1,215 +1,146 @@
 # AutoMated Machine Builder
 
-A machine builder that can use LLMs and agentic workflows to design complete machines and manufacturing lines. This system is capable of automatically designing machines with materials, manufacturing processes, and production lines - for example, completely automated drone manufacturing at mass production scale.
+A comprehensive LLM-driven harness for procedural machine design and manufacturing.
 
 ## Features
 
-- **Material Selection**: Comprehensive material database with properties for mechanical, thermal, and electrical characteristics
-- **Component Design**: Define components with geometry, materials, and manufacturing methods
-- **Assembly Management**: Hierarchical assembly structure with connection definitions
-- **Manufacturing Planning**: Process selection and production line configuration
-- **Production Simulation**: Simulate manufacturing throughput and identify bottlenecks
-- **Design Validation**: Automated validation of designs against requirements
-- **LLM Integration Ready**: Architecture supports integration with LLM clients for AI-assisted design
+### 🤖 LLM Integration
+- **Dual Provider Support**: Toggle between Ollama and LM Studio
+- **Model Discovery**: Automatic detection of available models
+- **Agentic Workflows**: LLM-powered skill selection and execution
+- **Natural Language Design**: Describe machines in plain English
+
+### 🛠️ Procedural Skills System
+13+ skills organized by category:
+
+**Geometry Skills**
+- `create_box` - Create box/cuboid geometry
+- `create_cylinder` - Create cylinder with segments
+- `create_sphere` - Create sphere geometry
+- `extrude_profile` - Extrude 2D profiles
+
+**Procedural Skills**
+- `generate_lattice` - Generate lattice structures (grid, hexagonal, gyroid)
+- `generate_gear` - Create involute gears with custom parameters
+- `generate_spring` - Generate helical springs
+
+**Assembly Skills**
+- `create_joint` - Define mechanical joints (rigid, pinned, slider)
+- `create_pattern` - Linear and circular patterns
+
+**Optimization Skills**
+- `topology_optimize` - Suggest topology optimizations
+- `generative_design` - Generate design variants
+
+**Export Skills**
+- `export_stl` - Export to STL format
+- `export_json` - Export design data
+
+### 🏭 Manufacturing Integration
+- Production line planning
+- Bottleneck analysis
+- Throughput simulation
+- Bill of Materials generation
+
+### 💻 Native Desktop Application
+TypeScript/Electron application with:
+- Modern Material UI interface
+- Dark/Light theme support
+- Real-time LLM provider status
+- Interactive skill parameter forms
+- Chat interface for LLM assistance
 
 ## Installation
 
-No external dependencies required for core functionality. For testing:
-
+### Python Backend
 ```bash
-pip install pytest
+pip install fastapi uvicorn requests
+```
+
+### Desktop Application
+```bash
+cd ui
+npm install
+npm run package
+```
+
+## Usage
+
+### Start API Server
+```bash
+python -m src.api_server
+```
+
+### Run Desktop App
+```bash
+cd ui
+npm start
+```
+
+### Use Programmatically
+```python
+from src.builder import MachineBuilder
+from src.skills import SkillRegistry
+from src.skills.agent import ProceduralDesignWorkflow
+from src.skills.llm_client import create_client
+
+# Create builder
+builder = MachineBuilder()
+builder.define_application("drone_manufacturing", {"payload": 5.0})
+builder.generate_concept()
+builder.select_materials()
+builder.plan_manufacturing()
+
+# Use LLM-powered design
+client = create_client(provider="ollama", model="llama3")
+workflow = ProceduralDesignWorkflow(client)
+result = workflow.design_component("Create a gearbox housing")
+
+# Execute skills directly
+registry = SkillRegistry()
+result = registry.execute_skill("create_box", {"width": 10, "height": 5, "depth": 3})
 ```
 
 ## Project Structure
-
 ```
-AutoMatedMachineBuilder/
 ├── src/
-│   ├── __init__.py          # Package initialization
-│   ├── materials.py         # Material definitions and properties
-│   ├── components.py        # Component and Assembly classes
-│   ├── manufacturing.py     # Manufacturing processes and production lines
-│   └── builder.py           # Main MachineBuilder class
-├── tests/
-│   └── test_builder.py      # Comprehensive test suite
-├── examples/
-│   └── drone_design_example.py  # Example usage
-└── README.md                # This file
+│   ├── materials.py       # Material definitions
+│   ├── components.py      # Component & Assembly classes
+│   ├── manufacturing.py   # Production line simulation
+│   ├── builder.py         # Main MachineBuilder class
+│   ├── api_server.py      # FastAPI backend
+│   └── skills/
+│       ├── __init__.py    # Skill registry & implementations
+│       ├── llm_client.py  # LLM provider integration
+│       └── agent.py       # Agentic workflows
+├── ui/                    # Electron desktop app
+│   ├── src/
+│   │   ├── main.ts        # Electron main process
+│   │   ├── preload.ts     # Context bridge
+│   │   └── App.tsx        # React UI
+│   └── out/               # Packaged application
+├── tests/                 # Test suite (87 passing tests)
+└── examples/              # Usage examples
 ```
 
-## Quick Start
+## API Endpoints
 
-### Basic Drone Design
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Health check |
+| `/api/design` | POST | Generate machine design |
+| `/api/skill/execute` | POST | Execute a skill |
+| `/api/skills` | GET | List available skills |
+| `/api/chat` | POST | Chat with LLM |
+| `/api/llm/status` | GET | Check LLM provider status |
+| `/api/design/export/{format}` | GET | Export design (json, bom) |
+| `/api/manufacturing/simulate` | POST | Simulate production |
 
-```python
-from builder import create_drone_design
-
-# Create a complete drone design
-builder = create_drone_design("My Quadcopter")
-
-# Get design summary
-summary = builder.get_design_summary()
-print(f"Total mass: {summary['total_mass_kg']} kg")
-print(f"Total cost: ${summary['total_cost_usd']}")
-print(f"Components: {summary['component_count']}")
-
-# Validate the design
-validation = builder.validate_design()
-print(f"Valid: {validation.data['is_valid']}")
-
-# Simulate production
-sim = builder.simulate_production(100)
-print(f"Production time: {sim.data['simulation']['total_time_hours']:.1f} hours")
-print(f"Bottleneck: {sim.data['simulation']['bottleneck']}")
-```
-
-### Custom Machine Design
-
-```python
-from builder import MachineBuilder
-
-# Create a new builder
-builder = MachineBuilder("Custom CNC Machine")
-
-# Define application and requirements
-builder.define_application('cnc_machine', {
-    'additional_requirements': [
-        {'category': 'performance', 'description': 'Accuracy ±0.01mm', 'priority': 5},
-        {'category': 'constraint', 'description': 'Budget under $50,000', 'priority': 4},
-    ]
-})
-
-# Generate concept
-result = builder.generate_concept()
-
-# Select optimal materials
-builder.select_materials({'minimize_cost': True, 'application': 'automotive'})
-
-# Plan manufacturing
-builder.plan_manufacturing()
-
-# Export design
-json_output = builder.export_design()
-```
-
-## API Overview
-
-### Materials (`materials.py`)
-
-- `Material`: Class for defining materials with physical properties
-- `MaterialType`: Enum for material categories (metal, polymer, composite, etc.)
-- `COMMON_MATERIALS`: Predefined materials including aluminum, steel, carbon fiber, titanium, ABS
-
-### Components (`components.py`)
-
-- `Component`: Individual part with geometry, material, and manufacturing method
-- `Assembly`: Collection of components with connections
-- `Connection`: Defines how components are joined
-- `Geometry`: Component dimensions and volume calculations
-- Helper functions: `create_drone_motor()`, `create_drone_propeller()`, `create_flight_controller()`
-
-### Manufacturing (`manufacturing.py`)
-
-- `ManufacturingProcess`: Process definition with time and cost estimates
-- `Workstation`: Production station with machines and operators
-- `ProductionLine`: Complete production line with bottleneck analysis
-- `COMMON_PROCESSES`: Predefined processes (CNC, 3D printing, injection molding, etc.)
-
-### Builder (`builder.py`)
-
-- `MachineBuilder`: Main class orchestrating the design process
-- `MachineDesign`: Represents the complete design
-- `DesignPhase`: Design workflow stages (requirements → conceptual → detailed → manufacturing → validation)
-- `create_drone_design()`: Convenience function for complete drone design
-
-## Workflow
-
-1. **Requirements**: Define application type and requirements
-2. **Conceptual Design**: Generate initial assembly structure
-3. **Material Selection**: Optimize material choices based on criteria
-4. **Manufacturing Planning**: Define processes and production line
-5. **Simulation**: Test production scenarios
-6. **Validation**: Verify design meets requirements
-
-## Testing
-
-Run the test suite:
-
+## Tests
+All 87 tests pass:
 ```bash
-cd /workspace
-python -m pytest tests/test_builder.py -v
-```
-
-All 43 tests should pass.
-
-## Example Output
-
-```
-Design Summary:
-  name: Quadcopter Drone
-  total_mass_kg: 0.745
-  total_cost_usd: 357.0
-  component_count: 15
-  
-Production Simulation (100 units):
-  Total time: 274.66 hours (11.4 days)
-  Throughput: 0.36 units/hour
-  Bottleneck: Frame Fabrication
-  
-Bill of Materials:
-  abs_plastic: 1 components
-  aluminum_6061: 2 components
-  carbon_fiber: 8 components
-  steel_1045: 4 components
-```
-
-## Extending the System
-
-### Adding New Materials
-
-```python
-from materials import Material, MaterialType
-
-my_material = Material(
-    name="My Alloy",
-    material_type=MaterialType.METAL,
-    density=2800,
-    youngs_modulus=75,
-    tensile_strength=350,
-    yield_strength=280,
-    thermal_conductivity=140,
-    electrical_conductivity=2.5e7,
-    cost_per_kg=4.0
-)
-```
-
-### Adding Custom Components
-
-```python
-from components import Component, ComponentType, Geometry, ManufacturingMethod
-
-my_component = Component(
-    name="Custom Bracket",
-    component_type=ComponentType.STRUCTURAL,
-    material="aluminum_6061",
-    geometry=Geometry(dimensions=(0.1, 0.05, 0.02)),
-    mass=0.05,
-    cost=15.0,
-    manufacturing_method=ManufacturingMethod.CNC_MACHINING,
-    tolerances=0.05
-)
-```
-
-### LLM Integration
-
-The `MachineBuilder` supports optional LLM client integration:
-
-```python
-builder = MachineBuilder("AI-Assisted Design")
-builder.set_llm_client(my_llm_client)  # Your LLM client
-# Future: LLM will be used for design decisions and optimization
+python -m pytest tests/ -v
 ```
 
 ## License
-
-MIT License
+MIT
