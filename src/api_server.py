@@ -212,16 +212,16 @@ async def list_skills(category: Optional[str] = None):
             {
                 "name": skill.name,
                 "description": skill.description,
-                "category": skill.category,
+                "category": skill.category.value if hasattr(skill.category, 'value') else str(skill.category),
                 "parameters": [
                     {
                         "name": param.name,
-                        "type": param.type_,
+                        "type": param.type_hint,
                         "required": param.required,
                         "description": param.description,
                         "default": param.default,
-                        "min": param.min_val,
-                        "max": param.max_val,
+                        "min": param.min_value,
+                        "max": param.max_value,
                         "choices": param.choices
                     }
                     for param in skill.parameters
