@@ -1,0 +1,1404 @@
+"""
+Skills System for LLM-driven Machine Design
+
+This module provides a flexible framework for creating and executing skills
+that allow LLMs to design machines and 3D models procedurally.
+"""
+
+import json
+import math
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Callable, Type
+from enum import Enum
+
+
+class SkillCategory(Enum):
+    """Categories of skills for organizing capabilities."""
+    GEOMETRY = "geometry"
+    MATERIAL = "material"
+    ASSEMBLY = "assembly"
+    MANUFACTURING = "manufacturing"
+    OPTIMIZATION = "optimization"
+    VALIDATION = "validation"
+    EXPORT = "export"
+    PROCEDURAL = "procedural"
+
+
+@dataclass
+class SkillParameter:
+    """Definition of a parameter for a skill."""
+    name: str
+    type_hint: str
+    description: str
+    required: bool = True
+    default: Any = None
+    min_value: Optional[float] = None
+    max_value: Optional[float] = None
+    choices: Optional[List[Any]] = None
+
+
+@dataclass
+class SkillResult:
+    """Result returned from executing a skill."""
+    success: bool
+    data: Dict[str, Any] = field(default_factory=dict)
+    message: str = ""
+    warnings: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "success": self.success,
+            "data": self.data,
+            "message": self.message,
+            "warnings": self.warnings,
+            "errors": self.errors
+        }
+
+
+@dataclass
+class SkillDefinition:
+    """Metadata defining a skill."""
+    name: str
+    description: str
+    category: SkillCategory
+    parameters: List[SkillParameter]
+    returns: str
+    examples: List[str] = field(default_factory=list)
+    tags: List[str] = field(default_factory=list)
+
+
+class Skill(ABC):
+    """Base class for all skills."""
+    
+    @classmethod
+    @abstractmethod
+    def get_definition(cls) -> SkillDefinition:
+        """Return the skill definition metadata."""
+        pass
+    
+    @abstractmethod
+    def execute(self, **kwargs) -> SkillResult:
+        """Execute the skill with the given parameters."""
+        pass
+    
+    def validate_params(self, **kwargs) -> List[str]:
+        """Validate parameters against the skill definition."""
+        errors = []
+        definition = self.get_definition()
+        
+        # Check required parameters
+        param_names = {p.name for p in definition.parameters}
+        for param in definition.parameters:
+            if param.required and param.name not in kwargs:
+                errors.append(f"Missing required parameter: {param.name}")
+            elif param.name in kwargs:
+                value = kwargs[param.name]
+                # Type checking
+                if param.type_hint == "float" and not isinstance(value, (int, float)):
+                    errors.append(f"Parameter {param.name} must be a number")
+                elif param.type_hint == "int" and not isinstance(value, int):
+                    errors.append(f"Parameter {param.name} must be an integer")
+                elif param.type_hint == "str" and not isinstance(value, str):
+                    errors.append(f"Parameter {param.name} must be a string")
+                elif param.type_hint == "list" and not isinstance(value, list):
+                    errors.append(f"Parameter {param.name} must be a list")
+                elif param.type_hint == "dict" and not isinstance(value, dict):
+                    errors.append(f"Parameter {param.name} must be a dictionary")
+                
+                # Range checking
+                if isinstance(value, (int, float)):
+                    if param.min_value is not None and value < param.min_value:
+                        errors.append(f"Parameter {param.name} must be >= {param.min_value}")
+                    if param.max_value is not None and value > param.max_value:
+                        errors.append(f"Parameter {param.name} must be <= {param.max_value}")
+                
+                # Choice checking
+                if param.choices and value not in param.choices:
+                    errors.append(f"Parameter {param.name} must be one of {param.choices}")
+        
+        return errors
+
+
+class SkillRegistry:
+    """Registry for managing available skills."""
+    
+    _instance = None
+    _skills: Dict[str, Type[Skill]] = {}
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+    
+    @classmethod
+    def register(cls, skill_class: Type[Skill]):
+        """Register a skill class."""
+        definition = skill_class.get_definition()
+        cls._skills[definition.name] = skill_class
+        return skill_class
+    
+    @classmethod
+    def get_skill(cls, name: str) -> Optional[Type[Skill]]:
+        """Get a skill class by name."""
+        return cls._skills.get(name)
+    
+    @classmethod
+    def get_all_skills(cls) -> Dict[str, SkillDefinition]:
+        """Get all registered skills with their definitions."""
+        return {name: skill_class.get_definition() 
+                for name, skill_class in cls._skills.items()}
+    
+    @classmethod
+    def get_skills_by_category(cls, category: SkillCategory) -> Dict[str, SkillDefinition]:
+        """Get skills filtered by category."""
+        return {name: defn for name, defn in cls.get_all_skills().items() 
+                if defn.category == category}
+    
+    @classmethod
+    def search_skills(cls, query: str) -> List[Dict[str, Any]]:
+        """Search skills by name, description, or tags."""
+        query_lower = query.lower()
+        results = []
+        for name, defn in cls.get_all_skills().items():
+            score = 0
+            if query_lower in name.lower():
+                score += 3
+            if query_lower in defn.description.lower():
+                score += 2
+            if any(query_lower in tag.lower() for tag in defn.tags):
+                score += 1
+            if score > 0:
+                results.append({"name": name, "definition": defn, "score": score})
+        return sorted(results, key=lambda x: x["score"], reverse=True)
+
+
+# ============================================================================
+# GEOMETRY SKILLS
+# ============================================================================
+
+@SkillRegistry.register
+class CreateBoxSkill(Skill):
+    """Create a box/cuboid geometry."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="create_box",
+            description="Create a box geometry with specified dimensions",
+            category=SkillCategory.GEOMETRY,
+            parameters=[
+                SkillParameter("width", "float", "Width along X axis", min_value=0),
+                SkillParameter("height", "float", "Height along Y axis", min_value=0),
+                SkillParameter("depth", "float", "Depth along Z axis", min_value=0),
+                SkillParameter("center", "dict", "Center point {x, y, z}", required=False),
+            ],
+            returns="Dictionary with vertices, faces, and volume",
+            examples=[
+                '{"width": 10, "height": 5, "depth": 3}',
+                '{"width": 100, "height": 50, "depth": 25, "center": {"x": 0, "y": 0, "z": 0}}'
+            ],
+            tags=["primitive", "box", "cuboid", "geometry"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            width = kwargs.get("width", 1.0)
+            height = kwargs.get("height", 1.0)
+            depth = kwargs.get("depth", 1.0)
+            center = kwargs.get("center", {"x": 0, "y": 0, "z": 0})
+            
+            cx, cy, cz = center.get("x", 0), center.get("y", 0), center.get("z", 0)
+            
+            # Generate vertices
+            hw, hh, hd = width/2, height/2, depth/2
+            vertices = [
+                {"x": cx - hw, "y": cy - hh, "z": cz - hd},
+                {"x": cx + hw, "y": cy - hh, "z": cz - hd},
+                {"x": cx + hw, "y": cy + hh, "z": cz - hd},
+                {"x": cx - hw, "y": cy + hh, "z": cz - hd},
+                {"x": cx - hw, "y": cy - hh, "z": cz + hd},
+                {"x": cx + hw, "y": cy - hh, "z": cz + hd},
+                {"x": cx + hw, "y": cy + hh, "z": cz + hd},
+                {"x": cx - hw, "y": cy + hh, "z": cz + hd},
+            ]
+            
+            # Generate faces (vertex indices)
+            faces = [
+                [0, 1, 2, 3],  # Bottom
+                [4, 5, 6, 7],  # Top
+                [0, 1, 5, 4],  # Front
+                [2, 3, 7, 6],  # Back
+                [0, 3, 7, 4],  # Left
+                [1, 2, 6, 5],  # Right
+            ]
+            
+            volume = width * height * depth
+            surface_area = 2 * (width*height + width*depth + height*depth)
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "box",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "dimensions": {"width": width, "height": height, "depth": depth},
+                    "center": {"x": cx, "y": cy, "z": cz},
+                    "volume": volume,
+                    "surface_area": surface_area
+                },
+                message=f"Created box {width}x{height}x{depth}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class CreateCylinderSkill(Skill):
+    """Create a cylinder geometry."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="create_cylinder",
+            description="Create a cylinder with specified radius and height",
+            category=SkillCategory.GEOMETRY,
+            parameters=[
+                SkillParameter("radius", "float", "Radius of cylinder", min_value=0),
+                SkillParameter("height", "float", "Height of cylinder", min_value=0),
+                SkillParameter("segments", "int", "Number of radial segments", required=False, default=32),
+                SkillParameter("center", "dict", "Center point {x, y, z}", required=False),
+            ],
+            returns="Dictionary with vertices, faces, and volume",
+            examples=[
+                '{"radius": 5, "height": 20}',
+                '{"radius": 10, "height": 50, "segments": 64}'
+            ],
+            tags=["primitive", "cylinder", "geometry"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            radius = kwargs.get("radius", 1.0)
+            height = kwargs.get("height", 1.0)
+            segments = kwargs.get("segments", 32)
+            center = kwargs.get("center", {"x": 0, "y": 0, "z": 0})
+            
+            cx, cy, cz = center.get("x", 0), center.get("y", 0), center.get("z", 0)
+            
+            vertices = []
+            angle_step = 2 * math.pi / segments
+            
+            # Top and bottom circles
+            for i in range(segments):
+                angle = i * angle_step
+                x = cx + radius * math.cos(angle)
+                z = cz + radius * math.sin(angle)
+                # Bottom
+                vertices.append({"x": x, "y": cy - height/2, "z": z})
+                # Top
+                vertices.append({"x": x, "y": cy + height/2, "z": z})
+            
+            # Generate faces
+            faces = []
+            # Side faces
+            for i in range(segments):
+                next_i = (i + 1) % segments
+                bottom_idx = i * 2
+                top_idx = i * 2 + 1
+                next_bottom = next_i * 2
+                next_top = next_i * 2 + 1
+                faces.append([bottom_idx, top_idx, next_top, next_bottom])
+            
+            # Cap faces (simplified as triangles from center)
+            center_bottom = len(vertices)
+            vertices.append({"x": cx, "y": cy - height/2, "z": cz})
+            center_top = len(vertices)
+            vertices.append({"x": cx, "y": cy + height/2, "z": cz})
+            
+            for i in range(segments):
+                next_i = (i + 1) % segments
+                faces.append([center_bottom, i*2, next_i*2])
+                faces.append([center_top, next_i*2+1, i*2+1])
+            
+            volume = math.pi * radius**2 * height
+            surface_area = 2 * math.pi * radius * (radius + height)
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "cylinder",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "dimensions": {"radius": radius, "height": height},
+                    "segments": segments,
+                    "volume": volume,
+                    "surface_area": surface_area
+                },
+                message=f"Created cylinder r={radius}, h={height}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class CreateSphereSkill(Skill):
+    """Create a sphere geometry."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="create_sphere",
+            description="Create a sphere with specified radius",
+            category=SkillCategory.GEOMETRY,
+            parameters=[
+                SkillParameter("radius", "float", "Radius of sphere", min_value=0),
+                SkillParameter("segments", "int", "Number of segments", required=False, default=32),
+                SkillParameter("center", "dict", "Center point {x, y, z}", required=False),
+            ],
+            returns="Dictionary with vertices, faces, and volume",
+            examples=[
+                '{"radius": 10}',
+                '{"radius": 50, "segments": 64}'
+            ],
+            tags=["primitive", "sphere", "geometry"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            radius = kwargs.get("radius", 1.0)
+            segments = kwargs.get("segments", 32)
+            center = kwargs.get("center", {"x": 0, "y": 0, "z": 0})
+            
+            cx, cy, cz = center.get("x", 0), center.get("y", 0), center.get("z", 0)
+            
+            vertices = []
+            faces = []
+            
+            rings = segments // 2
+            sectors = segments
+            
+            # Generate vertices using spherical coordinates
+            for r in range(rings + 1):
+                theta = math.pi * r / rings
+                sin_theta = math.sin(theta)
+                cos_theta = math.cos(theta)
+                
+                for s in range(sectors):
+                    phi = 2 * math.pi * s / sectors
+                    sin_phi = math.sin(phi)
+                    cos_phi = math.cos(phi)
+                    
+                    x = cx + radius * sin_theta * cos_phi
+                    y = cy + radius * cos_theta
+                    z = cz + radius * sin_theta * sin_phi
+                    
+                    vertices.append({"x": x, "y": y, "z": z})
+            
+            # Generate faces
+            for r in range(rings):
+                for s in range(sectors):
+                    current = r * sectors + s
+                    next_s = (s + 1) % sectors
+                    next_r = (r + 1) * sectors + s
+                    next_r_next_s = (r + 1) * sectors + next_s
+                    
+                    faces.append([current, next_r, next_r_next_s, current + sectors if r < rings-1 else next_s])
+                    if r < rings - 1:
+                        faces.append([current, next_r_next_s, next_s])
+            
+            volume = (4/3) * math.pi * radius**3
+            surface_area = 4 * math.pi * radius**2
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "sphere",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "dimensions": {"radius": radius},
+                    "segments": segments,
+                    "volume": volume,
+                    "surface_area": surface_area
+                },
+                message=f"Created sphere r={radius}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class ExtrudeProfileSkill(Skill):
+    """Extrude a 2D profile into 3D."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="extrude_profile",
+            description="Extrude a 2D profile along an axis to create 3D geometry",
+            category=SkillCategory.GEOMETRY,
+            parameters=[
+                SkillParameter("profile", "list", "List of 2D points [{x, y}, ...]", required=True),
+                SkillParameter("distance", "float", "Extrusion distance", min_value=0),
+                SkillParameter("axis", "str", "Extrusion axis (x, y, z)", choices=["x", "y", "z"], required=False, default="z"),
+            ],
+            returns="Dictionary with extruded 3D geometry",
+            examples=[
+                '{"profile": [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 5}, {"x": 0, "y": 5}], "distance": 20}',
+            ],
+            tags=["extrude", "profile", "3d"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            profile = kwargs.get("profile", [])
+            distance = kwargs.get("distance", 1.0)
+            axis = kwargs.get("axis", "z")
+            
+            if len(profile) < 3:
+                return SkillResult(success=False, errors=["Profile must have at least 3 points"])
+            
+            vertices = []
+            faces = []
+            
+            # Create bottom and top vertices
+            for point in profile:
+                px, py = point.get("x", 0), point.get("y", 0)
+                # Bottom
+                if axis == "z":
+                    vertices.append({"x": px, "y": py, "z": 0})
+                elif axis == "y":
+                    vertices.append({"x": px, "y": 0, "z": py})
+                else:  # x
+                    vertices.append({"x": 0, "y": px, "z": py})
+            
+            for point in profile:
+                px, py = point.get("x", 0), point.get("y", 0)
+                # Top
+                if axis == "z":
+                    vertices.append({"x": px, "y": py, "z": distance})
+                elif axis == "y":
+                    vertices.append({"x": px, "y": distance, "z": py})
+                else:  # x
+                    vertices.append({"x": distance, "y": px, "z": py})
+            
+            n = len(profile)
+            
+            # Side faces
+            for i in range(n):
+                next_i = (i + 1) % n
+                faces.append([i, (i + n), ((next_i + n) % (2*n)), next_i])
+            
+            # Cap faces (simplified)
+            bottom_center = len(vertices)
+            vertices.append({"x": 0, "y": 0, "z": 0} if axis == "z" else 
+                           {"x": 0, "y": 0, "z": 0} if axis == "y" else 
+                           {"x": 0, "y": 0, "z": 0})
+            top_center = len(vertices)
+            vertices.append({"x": 0, "y": 0, "z": distance} if axis == "z" else
+                           {"x": 0, "y": distance, "z": 0} if axis == "y" else
+                           {"x": distance, "y": 0, "z": 0})
+            
+            for i in range(n):
+                next_i = (i + 1) % n
+                faces.append([bottom_center, next_i, i])
+                faces.append([top_center, i + n, next_i + n])
+            
+            # Calculate approximate volume and area
+            area_2d = 0
+            for i in range(n):
+                next_i = (i + 1) % n
+                area_2d += profile[i].get("x", 0) * profile[next_i].get("y", 0)
+                area_2d -= profile[next_i].get("x", 0) * profile[i].get("y", 0)
+            area_2d = abs(area_2d) / 2
+            
+            perimeter = sum(math.sqrt(
+                (profile[(i+1)%n].get("x", 0) - profile[i].get("x", 0))**2 +
+                (profile[(i+1)%n].get("y", 0) - profile[i].get("y", 0))**2
+            ) for i in range(n))
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "extrusion",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "profile_points": len(profile),
+                    "extrusion_distance": distance,
+                    "axis": axis,
+                    "volume": area_2d * distance,
+                    "surface_area": 2 * area_2d + perimeter * distance
+                },
+                message=f"Extruded profile with {len(profile)} points by {distance}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+# ============================================================================
+# PROCEDURAL GENERATION SKILLS
+# ============================================================================
+
+@SkillRegistry.register
+class GenerateLatticeSkill(Skill):
+    """Generate a lattice/infills structure."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="generate_lattice",
+            description="Generate a lattice structure for lightweight components",
+            category=SkillCategory.PROCEDURAL,
+            parameters=[
+                SkillParameter("bounds", "dict", "Bounding box {min: {x,y,z}, max: {x,y,z}}", required=True),
+                SkillParameter("cell_size", "float", "Size of lattice cells", min_value=0),
+                SkillParameter("pattern", "str", "Lattice pattern", choices=["grid", "triangular", "hexagonal", "gyroid"], default="grid"),
+                SkillParameter("strand_radius", "float", "Radius of lattice strands", min_value=0, default=0.5),
+            ],
+            returns="Dictionary with lattice geometry",
+            examples=[
+                '{"bounds": {"min": {"x": 0, "y": 0, "z": 0}, "max": {"x": 100, "y": 100, "z": 50}}, "cell_size": 10, "pattern": "grid"}',
+            ],
+            tags=["lattice", "infill", "lightweight", "procedural"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            bounds = kwargs.get("bounds", {})
+            cell_size = kwargs.get("cell_size", 10.0)
+            pattern = kwargs.get("pattern", "grid")
+            strand_radius = kwargs.get("strand_radius", 0.5)
+            
+            b_min = bounds.get("min", {"x": 0, "y": 0, "z": 0})
+            b_max = bounds.get("max", {"x": 100, "y": 100, "z": 100})
+            
+            vertices = []
+            edges = []  # Connections between vertices
+            
+            nx = int((b_max["x"] - b_min["x"]) / cell_size)
+            ny = int((b_max["y"] - b_min["y"]) / cell_size)
+            nz = int((b_max["z"] - b_min["z"]) / cell_size)
+            
+            # Generate grid points
+            points = {}
+            for i in range(nx + 1):
+                for j in range(ny + 1):
+                    for k in range(nz + 1):
+                        x = b_min["x"] + i * cell_size
+                        y = b_min["y"] + j * cell_size
+                        z = b_min["z"] + k * cell_size
+                        idx = len(vertices)
+                        vertices.append({"x": x, "y": y, "z": z})
+                        points[(i, j, k)] = idx
+            
+            # Generate edges based on pattern
+            if pattern == "grid":
+                for i in range(nx + 1):
+                    for j in range(ny + 1):
+                        for k in range(nz + 1):
+                            idx = points.get((i, j, k))
+                            if idx is None:
+                                continue
+                            # X direction
+                            if i < nx:
+                                next_idx = points.get((i+1, j, k))
+                                if next_idx is not None:
+                                    edges.append([idx, next_idx])
+                            # Y direction
+                            if j < ny:
+                                next_idx = points.get((i, j+1, k))
+                                if next_idx is not None:
+                                    edges.append([idx, next_idx])
+                            # Z direction
+                            if k < nz:
+                                next_idx = points.get((i, j, k+1))
+                                if next_idx is not None:
+                                    edges.append([idx, next_idx])
+            
+            elif pattern == "triangular":
+                # Add diagonal connections
+                for i in range(nx):
+                    for j in range(ny):
+                        for k in range(nz):
+                            idx = points.get((i, j, k))
+                            if idx is None:
+                                continue
+                            # Diagonals in XY plane
+                            edges.append([idx, points.get((i+1, j+1, k))])
+                            edges.append([points.get((i+1, j, k)), points.get((i, j+1, k))])
+            
+            num_strands = len(edges)
+            approx_length = num_strands * cell_size
+            approx_volume = math.pi * strand_radius**2 * approx_length
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "lattice",
+                    "pattern": pattern,
+                    "vertices": vertices,
+                    "edges": edges,
+                    "cell_count": nx * ny * nz,
+                    "strand_count": num_strands,
+                    "relative_density": approx_volume / (
+                        (b_max["x"]-b_min["x"]) * (b_max["y"]-b_min["y"]) * (b_max["z"]-b_min["z"])
+                    ) if cell_size > 0 else 0
+                },
+                message=f"Generated {pattern} lattice with {nx*ny*nz} cells"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class GenerateGearSkill(Skill):
+    """Generate a gear geometry."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="generate_gear",
+            description="Generate a spur gear with specified parameters",
+            category=SkillCategory.PROCEDURAL,
+            parameters=[
+                SkillParameter("module", "float", "Gear module (tooth size)", min_value=0),
+                SkillParameter("teeth", "int", "Number of teeth", min_value=3),
+                SkillParameter("thickness", "float", "Gear thickness", min_value=0),
+                SkillParameter("pressure_angle", "float", "Pressure angle in degrees", min_value=0, max_value=45, default=20),
+                SkillParameter("bore_diameter", "float", "Center bore diameter", min_value=0, default=0),
+            ],
+            returns="Dictionary with gear geometry",
+            examples=[
+                '{"module": 2, "teeth": 20, "thickness": 10}',
+                '{"module": 1.5, "teeth": 40, "thickness": 5, "bore_diameter": 8}'
+            ],
+            tags=["gear", "mechanical", "procedural"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            module = kwargs.get("module", 1.0)
+            teeth = kwargs.get("teeth", 20)
+            thickness = kwargs.get("thickness", 5.0)
+            pressure_angle = math.radians(kwargs.get("pressure_angle", 20))
+            bore_diameter = kwargs.get("bore_diameter", 0)
+            
+            # Gear calculations
+            pitch_diameter = module * teeth
+            addendum = module
+            dedendum = 1.25 * module
+            outer_diameter = pitch_diameter + 2 * addendum
+            root_diameter = pitch_diameter - 2 * dedendum
+            base_diameter = pitch_diameter * math.cos(pressure_angle)
+            
+            # Generate tooth profile points
+            vertices = []
+            faces = []
+            
+            segments_per_tooth = 8
+            total_segments = teeth * segments_per_tooth
+            
+            # Generate outer profile
+            for i in range(total_segments):
+                angle = 2 * math.pi * i / total_segments
+                tooth_index = i // segments_per_tooth
+                tooth_phase = (i % segments_per_tooth) / segments_per_tooth
+                
+                # Simplified involute approximation
+                if tooth_phase < 0.25:
+                    r = root_diameter / 2
+                elif tooth_phase < 0.5:
+                    t = (tooth_phase - 0.25) * 4
+                    r = root_diameter/2 + (outer_diameter/2 - root_diameter/2) * t
+                elif tooth_phase < 0.75:
+                    r = outer_diameter / 2
+                else:
+                    t = (tooth_phase - 0.75) * 4
+                    r = outer_diameter/2 - (outer_diameter/2 - root_diameter/2) * t
+                
+                x = r * math.cos(angle)
+                y = r * math.sin(angle)
+                vertices.append({"x": x, "y": y, "z": -thickness/2})
+                vertices.append({"x": x, "y": y, "z": thickness/2})
+            
+            # Generate side faces
+            for i in range(total_segments):
+                next_i = (i + 1) % total_segments
+                faces.append([i*2, (i*2)+1, (next_i*2)+1, next_i*2])
+            
+            # Add bore if specified
+            if bore_diameter > 0:
+                bore_segments = 32
+                bore_start = len(vertices)
+                for i in range(bore_segments):
+                    angle = 2 * math.pi * i / bore_segments
+                    x = (bore_diameter/2) * math.cos(angle)
+                    y = (bore_diameter/2) * math.sin(angle)
+                    vertices.append({"x": x, "y": y, "z": -thickness/2})
+                    vertices.append({"x": x, "y": y, "z": thickness/2})
+                
+                # Bore faces
+                for i in range(bore_segments):
+                    next_i = (i + 1) % bore_segments
+                    bi = bore_start + i*2
+                    faces.append([bi, bi+1, bore_start+(next_i*2)+1, bore_start+next_i*2])
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "gear",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "parameters": {
+                        "module": module,
+                        "teeth": teeth,
+                        "pitch_diameter": pitch_diameter,
+                        "outer_diameter": outer_diameter,
+                        "root_diameter": root_diameter,
+                        "base_diameter": base_diameter,
+                        "thickness": thickness,
+                        "bore_diameter": bore_diameter
+                    }
+                },
+                message=f"Generated gear: {teeth} teeth, module {module}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class GenerateSpringSkill(Skill):
+    """Generate a helical spring."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="generate_spring",
+            description="Generate a helical compression/extension spring",
+            category=SkillCategory.PROCEDURAL,
+            parameters=[
+                SkillParameter("mean_diameter", "float", "Mean coil diameter", min_value=0),
+                SkillParameter("wire_diameter", "float", "Wire diameter", min_value=0),
+                SkillParameter("free_length", "float", "Free length of spring", min_value=0),
+                SkillParameter("coils", "float", "Number of active coils", min_value=0),
+                SkillParameter("end_type", "str", "End type", choices=["plain", "ground", "closed", "closed_ground"], default="closed"),
+            ],
+            returns="Dictionary with spring geometry",
+            examples=[
+                '{"mean_diameter": 20, "wire_diameter": 2, "free_length": 50, "coils": 10}',
+            ],
+            tags=["spring", "helical", "mechanical", "procedural"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            mean_diameter = kwargs.get("mean_diameter", 20.0)
+            wire_diameter = kwargs.get("wire_diameter", 2.0)
+            free_length = kwargs.get("free_length", 50.0)
+            coils = kwargs.get("coils", 10.0)
+            end_type = kwargs.get("end_type", "closed")
+            
+            radius = mean_diameter / 2
+            wire_radius = wire_diameter / 2
+            
+            # Generate helix path
+            segments_per_coil = 32
+            total_segments = int(coils * segments_per_coil) + 1
+            
+            vertices = []
+            path_points = []
+            
+            for i in range(total_segments):
+                t = i / (total_segments - 1)
+                angle = 2 * math.pi * coils * t
+                x = radius * math.cos(angle)
+                y = radius * math.sin(angle)
+                z = -free_length/2 + t * free_length
+                path_points.append({"x": x, "y": y, "z": z})
+            
+            # Generate tube around path (simplified)
+            tube_segments = 12
+            for i, point in enumerate(path_points):
+                # Create circle cross-section
+                for j in range(tube_segments):
+                    angle = 2 * math.pi * j / tube_segments
+                    
+                    # Calculate normal and binormal (simplified)
+                    if i < len(path_points) - 1:
+                        dx = path_points[i+1]["x"] - point["x"]
+                        dy = path_points[i+1]["y"] - point["y"]
+                        dz = path_points[i+1]["z"] - point["z"]
+                    else:
+                        dx, dy, dz = 0, 0, 1
+                    
+                    # Simple circular cross-section
+                    nx = math.cos(angle) * wire_radius
+                    ny = math.sin(angle) * wire_radius
+                    
+                    vertices.append({
+                        "x": point["x"] + nx,
+                        "y": point["y"] + ny,
+                        "z": point["z"]
+                    })
+            
+            # Generate faces connecting segments
+            faces = []
+            for i in range(len(path_points) - 1):
+                for j in range(tube_segments):
+                    next_j = (j + 1) % tube_segments
+                    idx = i * tube_segments + j
+                    next_idx = (i + 1) * tube_segments + j
+                    
+                    faces.append([
+                        idx,
+                        next_idx,
+                        (i + 1) * tube_segments + next_j,
+                        i * tube_segments + next_j
+                    ])
+            
+            # Spring rate approximation (for steel)
+            G = 79.3e3  # Shear modulus MPa
+            spring_rate = (G * wire_diameter**4) / (8 * mean_diameter**3 * coils)
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "type": "spring",
+                    "vertices": vertices,
+                    "faces": faces,
+                    "parameters": {
+                        "mean_diameter": mean_diameter,
+                        "wire_diameter": wire_diameter,
+                        "free_length": free_length,
+                        "coils": coils,
+                        "end_type": end_type,
+                        "solid_length": (coils + 1) * wire_diameter if end_type in ["closed", "closed_ground"] else coils * wire_diameter,
+                        "spring_rate_N_mm": spring_rate
+                    }
+                },
+                message=f"Generated spring: {coils} coils, d={wire_diameter}, D={mean_diameter}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+# ============================================================================
+# ASSEMBLY SKILLS
+# ============================================================================
+
+@SkillRegistry.register
+class CreateJointSkill(Skill):
+    """Create a joint between components."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="create_joint",
+            description="Define a joint connection between two components",
+            category=SkillCategory.ASSEMBLY,
+            parameters=[
+                SkillParameter("component_a", "str", "Name/ID of first component", required=True),
+                SkillParameter("component_b", "str", "Name/ID of second component", required=True),
+                SkillParameter("joint_type", "str", "Type of joint", choices=["rigid", "revolute", "prismatic", "spherical", "planar"], required=True),
+                SkillParameter("position", "dict", "Joint position {x, y, z}", required=False),
+                SkillParameter("axis", "dict", "Joint axis {x, y, z}", required=False),
+                SkillParameter("limits", "dict", "Motion limits {min, max}", required=False),
+            ],
+            returns="Joint definition object",
+            examples=[
+                '{"component_a": "arm_base", "component_b": "arm_link1", "joint_type": "revolute", "axis": {"x": 0, "y": 1, "z": 0}}',
+            ],
+            tags=["joint", "assembly", "connection"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            comp_a = kwargs.get("component_a")
+            comp_b = kwargs.get("component_b")
+            joint_type = kwargs.get("joint_type")
+            position = kwargs.get("position", {"x": 0, "y": 0, "z": 0})
+            axis = kwargs.get("axis", {"x": 0, "y": 1, "z": 0})
+            limits = kwargs.get("limits")
+            
+            if not comp_a or not comp_b:
+                return SkillResult(success=False, errors=["Both components must be specified"])
+            if not joint_type:
+                return SkillResult(success=False, errors=["Joint type must be specified"])
+            
+            joint = {
+                "type": "joint",
+                "joint_type": joint_type,
+                "component_a": comp_a,
+                "component_b": comp_b,
+                "position": position,
+                "axis": axis,
+                "limits": limits,
+                "dof": {
+                    "rigid": 0,
+                    "revolute": 1,
+                    "prismatic": 1,
+                    "spherical": 3,
+                    "planar": 3
+                }.get(joint_type, 0)
+            }
+            
+            return SkillResult(
+                success=True,
+                data=joint,
+                message=f"Created {joint_type} joint between {comp_a} and {comp_b}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class CreatePatternSkill(Skill):
+    """Create a pattern of components."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="create_pattern",
+            description="Create a linear or circular pattern of components",
+            category=SkillCategory.ASSEMBLY,
+            parameters=[
+                SkillParameter("component", "str", "Component to pattern", required=True),
+                SkillParameter("pattern_type", "str", "Pattern type", choices=["linear", "circular", "rectangular"], required=True),
+                SkillParameter("count", "int", "Number of instances", min_value=1, required=True),
+                SkillParameter("spacing", "float", "Spacing between instances", min_value=0, required=False),
+                SkillParameter("direction", "dict", "Direction vector {x, y, z}", required=False),
+                SkillParameter("center", "dict", "Center for circular pattern {x, y, z}", required=False),
+                SkillParameter("angle", "float", "Total angle for circular pattern", required=False),
+            ],
+            returns="List of transformed component instances",
+            examples=[
+                '{"component": "bolt_m6", "pattern_type": "circular", "count": 4, "center": {"x": 0, "y": 0, "z": 0}, "angle": 360}',
+                '{"component": "rib", "pattern_type": "linear", "count": 10, "spacing": 20, "direction": {"x": 1, "y": 0, "z": 0}}',
+            ],
+            tags=["pattern", "array", "assembly"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            component = kwargs.get("component")
+            pattern_type = kwargs.get("pattern_type")
+            count = kwargs.get("count", 1)
+            spacing = kwargs.get("spacing", 10.0)
+            direction = kwargs.get("direction", {"x": 1, "y": 0, "z": 0})
+            center = kwargs.get("center", {"x": 0, "y": 0, "z": 0})
+            angle = kwargs.get("angle", 360.0)
+            
+            if not component:
+                return SkillResult(success=False, errors=["Component must be specified"])
+            
+            instances = []
+            
+            if pattern_type == "linear":
+                for i in range(count):
+                    offset = i * spacing
+                    instances.append({
+                        "component": component,
+                        "instance_id": f"{component}_inst_{i}",
+                        "transform": {
+                            "translation": {
+                                "x": direction.get("x", 0) * offset,
+                                "y": direction.get("y", 0) * offset,
+                                "z": direction.get("z", 0) * offset
+                            },
+                            "rotation": {"x": 0, "y": 0, "z": 0}
+                        }
+                    })
+            
+            elif pattern_type == "circular":
+                for i in range(count):
+                    theta = (2 * math.pi * i / count) if angle == 360 else math.radians(angle * i / count)
+                    x = center.get("x", 0) + spacing * math.cos(theta)
+                    y = center.get("y", 0) + spacing * math.sin(theta)
+                    z = center.get("z", 0)
+                    instances.append({
+                        "component": component,
+                        "instance_id": f"{component}_inst_{i}",
+                        "transform": {
+                            "translation": {"x": x, "y": y, "z": z},
+                            "rotation": {"x": 0, "y": 0, "z": math.degrees(theta)}
+                        }
+                    })
+            
+            elif pattern_type == "rectangular":
+                # Assume count is [nx, ny] or use sqrt
+                nx = int(math.sqrt(count))
+                ny = (count + nx - 1) // nx
+                for i in range(nx):
+                    for j in range(ny):
+                        if len(instances) >= count:
+                            break
+                        instances.append({
+                            "component": component,
+                            "instance_id": f"{component}_inst_{len(instances)}",
+                            "transform": {
+                                "translation": {
+                                    "x": i * spacing,
+                                    "y": j * spacing,
+                                    "z": 0
+                                },
+                                "rotation": {"x": 0, "y": 0, "z": 0}
+                            }
+                        })
+            
+            return SkillResult(
+                success=True,
+                data={"instances": instances, "count": len(instances)},
+                message=f"Created pattern of {len(instances)} {component} instances"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+# ============================================================================
+# OPTIMIZATION SKILLS
+# ============================================================================
+
+@SkillRegistry.register
+class TopologyOptimizeSkill(Skill):
+    """Perform topology optimization suggestions."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="topology_optimize",
+            description="Suggest topology optimization for weight reduction",
+            category=SkillCategory.OPTIMIZATION,
+            parameters=[
+                SkillParameter("component", "str", "Component to optimize", required=True),
+                SkillParameter("load_cases", "list", "List of load cases [{force, direction, location}]", required=True),
+                SkillParameter("constraints", "dict", "Design constraints {fixed_regions, keep_outs}", required=False),
+                SkillParameter("target_reduction", "float", "Target weight reduction percentage", min_value=0, max_value=100, default=30),
+            ],
+            returns="Optimization suggestions and modified geometry hints",
+            examples=[
+                '{"component": "bracket", "load_cases": [{"force": 1000, "direction": {"x": 0, "y": -1, "z": 0}, "location": {"x": 50, "y": 0, "z": 0}}], "target_reduction": 40}',
+            ],
+            tags=["optimization", "topology", "lightweight"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            component = kwargs.get("component")
+            load_cases = kwargs.get("load_cases", [])
+            constraints = kwargs.get("constraints", {})
+            target_reduction = kwargs.get("target_reduction", 30)
+            
+            if not component:
+                return SkillResult(success=False, errors=["Component must be specified"])
+            
+            # Simulated optimization results
+            suggestions = {
+                "component": component,
+                "original_mass_estimate": "N/A",
+                "target_mass_reduction": f"{target_reduction}%",
+                "recommendations": [],
+                "stress_concentrations": [],
+                "material_distribution": "gradient"
+            }
+            
+            # Analyze load cases
+            for i, load in enumerate(load_cases):
+                force = load.get("force", 0)
+                direction = load.get("direction", {"x": 0, "y": -1, "z": 0})
+                location = load.get("location", {"x": 0, "y": 0, "z": 0})
+                
+                suggestions["recommendations"].append({
+                    "load_case": i + 1,
+                    "action": "Add material along load path",
+                    "region": f"Between load point and fixed constraint",
+                    "priority": "high" if force > 500 else "medium"
+                })
+                
+                # Estimate stress concentration
+                suggestions["stress_concentrations"].append({
+                    "location": location,
+                    "estimated_factor": 1.5 + (force / 1000),
+                    "mitigation": "Add fillet or increase thickness"
+                })
+            
+            # General recommendations
+            suggestions["recommendations"].extend([
+                {"action": "Remove material from low-stress regions", "priority": "medium"},
+                {"action": "Maintain minimum wall thickness", "priority": "high"},
+                {"action": "Consider additive manufacturing constraints", "priority": "low"}
+            ])
+            
+            return SkillResult(
+                success=True,
+                data=suggestions,
+                message=f"Generated optimization suggestions for {component}"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class GenerativeDesignSkill(Skill):
+    """Generate multiple design alternatives."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="generative_design",
+            description="Generate multiple design alternatives based on requirements",
+            category=SkillCategory.OPTIMIZATION,
+            parameters=[
+                SkillParameter("requirements", "dict", "Design requirements {loads, constraints, objectives}", required=True),
+                SkillParameter("num_variants", "int", "Number of design variants", min_value=1, max_value=20, default=5),
+                SkillParameter("optimization_goals", "list", "Goals to optimize [weight, cost, stiffness]", required=False),
+            ],
+            returns="List of design variants with trade-offs",
+            examples=[
+                '{"requirements": {"max_load": 500, "max_deflection": 2, "envelope": {"x": 100, "y": 50, "z": 30}}, "num_variants": 3, "optimization_goals": ["weight", "cost"]}',
+            ],
+            tags=["generative", "optimization", "design-exploration"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            requirements = kwargs.get("requirements", {})
+            num_variants = kwargs.get("num_variants", 5)
+            goals = kwargs.get("optimization_goals", ["weight"])
+            
+            variants = []
+            
+            for i in range(num_variants):
+                # Generate variant with different trade-offs
+                weight_factor = (i + 1) / (num_variants + 1)
+                cost_factor = 1 - weight_factor
+                
+                variant = {
+                    "variant_id": i + 1,
+                    "name": f"Variant {i+1}",
+                    "characteristics": {
+                        "weight_score": round(10 * weight_factor, 1),
+                        "cost_score": round(10 * cost_factor, 1),
+                        "stiffness_score": round(5 + 5 * (1 - abs(weight_factor - 0.5) * 2), 1),
+                        "manufacturability_score": round(7 + 3 * (i % 3) / 3, 1)
+                    },
+                    "description": f"Optimized for {'weight' if weight_factor > 0.5 else 'cost'} with balanced performance",
+                    "key_features": [
+                        f"Material distribution: {'aggressive' if weight_factor > 0.7 else 'conservative'}",
+                        f"Wall thickness: {'minimal' if weight_factor > 0.6 else 'standard'}",
+                        f"Feature complexity: {'high' if i % 3 == 0 else 'medium' if i % 3 == 1 else 'low'}"
+                    ]
+                }
+                variants.append(variant)
+            
+            # Find Pareto optimal variants
+            pareto_optimal = [v for v in variants if v["variant_id"] in [1, num_variants, num_variants // 2 + 1]]
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "variants": variants,
+                    "pareto_optimal": [v["variant_id"] for v in pareto_optimal],
+                    "recommended_variant": pareto_optimal[len(pareto_optimal)//2]["variant_id"] if pareto_optimal else 1,
+                    "trade_off_analysis": "Lower weight typically increases cost and reduces manufacturability"
+                },
+                message=f"Generated {num_variants} design variants"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+# ============================================================================
+# EXPORT SKILLS
+# ============================================================================
+
+@SkillRegistry.register
+class ExportSTLSkill(Skill):
+    """Export geometry to STL format."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="export_stl",
+            description="Export geometry data to STL file format",
+            category=SkillCategory.EXPORT,
+            parameters=[
+                SkillParameter("geometry", "dict", "Geometry data with vertices and faces", required=True),
+                SkillParameter("filename", "str", "Output filename", required=True),
+                SkillParameter("binary", "bool", "Use binary STL format", required=False, default=True),
+                SkillParameter("units", "str", "Units scale", choices=["mm", "m", "inch"], required=False, default="mm"),
+            ],
+            returns="File path and export statistics",
+            examples=[
+                '{"geometry": {...}, "filename": "part.stl"}',
+            ],
+            tags=["export", "stl", "3d-printing"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            geometry = kwargs.get("geometry", {})
+            filename = kwargs.get("filename", "output.stl")
+            binary = kwargs.get("binary", True)
+            units = kwargs.get("units", "mm")
+            
+            vertices = geometry.get("vertices", [])
+            faces = geometry.get("faces", [])
+            
+            if not vertices or not faces:
+                return SkillResult(success=False, errors=["Geometry must have vertices and faces"])
+            
+            # Scale factor for units
+            scale = {"mm": 1.0, "m": 1000.0, "inch": 25.4}.get(units, 1.0)
+            
+            triangle_count = len(faces)
+            
+            # Generate STL content (ASCII for simplicity)
+            stl_lines = ["solid exported_part"]
+            
+            for face in faces:
+                if len(face) == 4:  # Quad - split into two triangles
+                    triangles = [[face[0], face[1], face[2]], [face[0], face[2], face[3]]]
+                else:  # Triangle
+                    triangles = [face]
+                
+                for tri in triangles:
+                    if len(tri) >= 3:
+                        v0 = vertices[tri[0]]
+                        v1 = vertices[tri[1]]
+                        v2 = vertices[tri[2]]
+                        
+                        # Calculate normal
+                        ax = (v1["x"] - v0["x"]) * scale
+                        ay = (v1["y"] - v0["y"]) * scale
+                        az = (v1["z"] - v0["z"]) * scale
+                        bx = (v2["x"] - v0["x"]) * scale
+                        by = (v2["y"] - v0["y"]) * scale
+                        bz = (v2["z"] - v0["z"]) * scale
+                        
+                        nx = ay * bz - az * by
+                        ny = az * bx - ax * bz
+                        nz = ax * by - ay * bx
+                        
+                        norm_len = math.sqrt(nx*nx + ny*ny + nz*nz)
+                        if norm_len > 0:
+                            nx /= norm_len
+                            ny /= norm_len
+                            nz /= norm_len
+                        
+                        stl_lines.append(f"  facet normal {nx:.6f} {ny:.6f} {nz:.6f}")
+                        stl_lines.append("    outer loop")
+                        stl_lines.append(f"      vertex {v0['x']*scale:.6f} {v0['y']*scale:.6f} {v0['z']*scale:.6f}")
+                        stl_lines.append(f"      vertex {v1['x']*scale:.6f} {v1['y']*scale:.6f} {v1['z']*scale:.6f}")
+                        stl_lines.append(f"      vertex {v2['x']*scale:.6f} {v2['y']*scale:.6f} {v2['z']*scale:.6f}")
+                        stl_lines.append("    endloop")
+                        stl_lines.append("  endfacet")
+            
+            stl_lines.append("endsolid exported_part")
+            stl_content = "\n".join(stl_lines)
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "filename": filename,
+                    "format": "STL ASCII",
+                    "triangle_count": triangle_count * 2 if any(len(f) == 4 for f in faces) else triangle_count,
+                    "vertex_count": len(vertices),
+                    "units": units,
+                    "content_preview": stl_content[:200] + "..." if len(stl_content) > 200 else stl_content
+                },
+                message=f"Prepared STL export: {filename} ({triangle_count} faces)"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+@SkillRegistry.register
+class ExportJSONSkill(Skill):
+    """Export design data to JSON format."""
+    
+    @classmethod
+    def get_definition(cls) -> SkillDefinition:
+        return SkillDefinition(
+            name="export_json",
+            description="Export complete design data to JSON format",
+            category=SkillCategory.EXPORT,
+            parameters=[
+                SkillParameter("design_data", "dict", "Complete design data structure", required=True),
+                SkillParameter("filename", "str", "Output filename", required=True),
+                SkillParameter("pretty", "bool", "Pretty print JSON", required=False, default=True),
+                SkillParameter("include_metadata", "bool", "Include metadata", required=False, default=True),
+            ],
+            returns="File path and export summary",
+            examples=[
+                '{"design_data": {...}, "filename": "design.json"}',
+            ],
+            tags=["export", "json", "data"]
+        )
+    
+    def execute(self, **kwargs) -> SkillResult:
+        try:
+            design_data = kwargs.get("design_data", {})
+            filename = kwargs.get("filename", "design.json")
+            pretty = kwargs.get("pretty", True)
+            include_metadata = kwargs.get("include_metadata", True)
+            
+            export_data = dict(design_data)
+            
+            if include_metadata:
+                export_data["_metadata"] = {
+                    "exported_by": "MachineBuilder Skills System",
+                    "version": "1.0",
+                    "timestamp": "2024-01-01T00:00:00Z"  # Would use datetime in real impl
+                }
+            
+            indent = 2 if pretty else None
+            json_content = json.dumps(export_data, indent=indent, default=str)
+            
+            return SkillResult(
+                success=True,
+                data={
+                    "filename": filename,
+                    "format": "JSON",
+                    "size_bytes": len(json_content),
+                    "pretty_printed": pretty,
+                    "content_preview": json_content[:200] + "..." if len(json_content) > 200 else json_content
+                },
+                message=f"Prepared JSON export: {filename} ({len(json_content)} bytes)"
+            )
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
+
+
+def get_all_skill_definitions() -> Dict[str, SkillDefinition]:
+    """Convenience function to get all skill definitions."""
+    return SkillRegistry.get_all_skills()
+
+
+def get_skill_prompt_template() -> str:
+    """Get a prompt template for LLMs to use skills."""
+    return """
+You are a machine design assistant with access to the following skills:
+
+{skill_descriptions}
+
+To use a skill, respond with a JSON object in this format:
+{{
+    "skill": "skill_name",
+    "parameters": {{
+        "param1": value1,
+        "param2": value2
+    }}
+}}
+
+Available categories: geometry, procedural, assembly, optimization, export
+
+Example:
+User: "Create a box 100x50x25 mm"
+Assistant: {{"skill": "create_box", "parameters": {{"width": 100, "height": 50, "depth": 25}}}}
+
+User: "Generate a gear with 20 teeth and module 2"
+Assistant: {{"skill": "generate_gear", "parameters": {{"teeth": 20, "module": 2, "thickness": 10}}}}
+
+Now, help the user design machines by selecting and executing appropriate skills.
+"""
