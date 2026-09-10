@@ -123,13 +123,30 @@ ipcMain.handle('run-python-design', async (event, data: {
   llmModel?: string;
   prompt?: string;
 }) => {
-  // This would call the Python backend via a local server or subprocess
-  // For now, return a mock response
-  return {
-    success: true,
-    message: `Design request received: ${data.designType}`,
-    data: { components: [], assemblies: [] }
-  };
+  // Call Python backend via HTTP API (assuming Flask/FastAPI server running on port 5000)
+  try {
+    const response = await axios.post('http://localhost:5000/api/design', {
+      design_type: data.designType,
+      parameters: data.parameters,
+      use_llm: data.useLLM,
+      llm_provider: data.llmProvider,
+      llm_model: data.llmModel,
+      prompt: data.prompt
+    }, { timeout: 120000 });
+    
+    return {
+      success: true,
+      message: 'Design generated successfully',
+      data: response.data
+    };
+  } catch (error: any) {
+    // If backend not available, return informative error
+    return {
+      success: false,
+      error: 'Python backend not available. Please start the backend server.',
+      data: null
+    };
+  }
 });
 
 // This method will be called when Electron has finished

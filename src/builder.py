@@ -522,11 +522,11 @@ class MachineBuilder:
         }
     
     def _generate_generic_concept(self) -> Dict:
-        """Generate a generic machine concept."""
-        # Create a basic assembly structure
+        """Generate a generic machine concept with complete structure."""
+        # Create main assembly
         main_assembly = Assembly(name="Main Assembly")
         
-        # Add placeholder components for a basic machine
+        # Base frame
         base = Component(
             name="Base Frame",
             component_type=ComponentType.STRUCTURAL,
@@ -539,6 +539,45 @@ class MachineBuilder:
         )
         main_assembly.add_component(base)
         
+        # Motor mount
+        motor_mount = Component(
+            name="Motor Mount",
+            component_type=ComponentType.STRUCTURAL,
+            material="aluminum_6061",
+            geometry=Geometry(dimensions=(0.2, 0.15, 0.05)),
+            mass=2.5,
+            cost=45.0,
+            manufacturing_method=ManufacturingMethod.CNC_MILLING,
+            lead_time_days=7
+        )
+        main_assembly.add_component(motor_mount)
+        
+        # Drive shaft
+        drive_shaft = Component(
+            name="Drive Shaft",
+            component_type=ComponentType.MECHANICAL,
+            material="steel_4140",
+            geometry=Geometry(dimensions=(0.05, 0.05, 0.4)),
+            mass=3.2,
+            cost=80.0,
+            manufacturing_method=ManufacturingMethod.TURNING,
+            lead_time_days=10
+        )
+        main_assembly.add_component(drive_shaft)
+        
+        # Control panel
+        control_panel = Component(
+            name="Control Panel",
+            component_type=ComponentType.ELECTRICAL,
+            material="abs_plastic",
+            geometry=Geometry(dimensions=(0.3, 0.02, 0.2)),
+            mass=0.8,
+            cost=120.0,
+            manufacturing_method=ManufacturingMethod.INJECTION_MOLDING,
+            lead_time_days=21
+        )
+        main_assembly.add_component(control_panel)
+        
         self.design.add_assembly(main_assembly)
         
         return {
@@ -546,6 +585,7 @@ class MachineBuilder:
             'assemblies': ['main'],
             'estimated_mass': main_assembly.total_mass,
             'estimated_cost': main_assembly.total_cost,
+            'component_count': len(main_assembly.components)
         }
     
     def _generate_cnc_concept(self) -> Dict:
