@@ -1,1 +1,4 @@
-(src/api_server.py has no build artifacts, dependencies, or temp files - only source/config files)
+```
+__pycache__/
+*.pyc
+```

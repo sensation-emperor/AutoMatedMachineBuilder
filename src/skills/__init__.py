@@ -172,6 +172,32 @@ class SkillRegistry:
             if score > 0:
                 results.append({"name": name, "definition": defn, "score": score})
         return sorted(results, key=lambda x: x["score"], reverse=True)
+    
+    @classmethod
+    def list_skills(cls, category: Optional[str] = None) -> List[SkillDefinition]:
+        """List all skills, optionally filtered by category."""
+        skills = list(cls.get_all_skills().values())
+        if category:
+            try:
+                cat_enum = SkillCategory(category)
+                skills = [s for s in skills if s.category == cat_enum]
+            except ValueError:
+                pass
+        return skills
+    
+    @classmethod
+    def execute_skill(cls, name: str, params: Dict[str, Any]) -> SkillResult:
+        """Execute a skill by name with the given parameters."""
+        skill_class = cls.get_skill(name)
+        if not skill_class:
+            return SkillResult(success=False, errors=[f"Skill '{name}' not found"])
+        
+        try:
+            skill = skill_class()
+            result = skill.execute(**params)
+            return result
+        except Exception as e:
+            return SkillResult(success=False, errors=[str(e)])
 
 
 # ============================================================================
