@@ -26,6 +26,12 @@ Development was **PR-driven and concentrated on 2026-09-10** (PRs #2–#8: full 
 | `9040e82` | 2026-12-18 | "docs: upgrade README.md for portfolio showcase (#9)" |
 | `c46b33c`, `ae614fb`, `68e8206`, `2be8ea9`, `301c306` | 2026-12-18 | CONTRIBUTING.md, SECURITY.md, issue template, dependabot.yml, CI workflow |
 
+## 2026-12-20 — documentation restoration commits (this set)
+
+The 22-file documentation system landed on 2026-12-20 in one batch (`740d1e4` → `be82d55`, all "docs: … (documentation system)"): README update, plan, roadmap, changelog, play-listing, spec-start/data/ux/delivery/visual/errors/i18n/backend/ci/engine, security, privacy-policy, terms-of-service, research-log, glossary, decisions, commits. These commits are documentation-only; code has remained frozen since 2026-09-10 (see Observations #3).
+
+Full commit list (newest first, API-verified 2026-12-21): see the repository's commit log — the newest commit is the one adding this file.
+
 ## What the 2026-12-18 commits didn't fix (verified)
 
 - The CI workflow added that day is the one with the flaky runs (same-head green+red) and the conditional-install quirk ([spec-ci.md](spec-ci.md)).
